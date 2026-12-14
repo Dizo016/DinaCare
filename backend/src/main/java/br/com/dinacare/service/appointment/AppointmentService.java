@@ -41,14 +41,15 @@ public class AppointmentService {
     private final ProcedureRepository procedureRepository;
 
     public AppointmentResponse create(AppointmentRequest request) {
-        User user           = userRepository.findById(request.userId())
-                .orElseThrow(() -> new EntityNotFoundException("User not found"));
-        Client client       = clientRepository.findById(request.clientId())
-                .orElseThrow(() -> new EntityNotFoundException("Client not found"));
-        Procedure procedure = procedureRepository.findById(request.procedureId())
-                .orElseThrow(() -> new EntityNotFoundException("Procedure not found"));
+        //Busco se há usuário(profissional de beleza) cadastrado, cliente e procedimento
+        User user = userRepository.findById(request.userId()).orElseThrow(() -> new EntityNotFoundException("User not found"));
+        Client client = clientRepository.findById(request.clientId()).orElseThrow(() -> new EntityNotFoundException("Client not found"));
+        Procedure procedure = procedureRepository.findById(request.procedureId()).orElseThrow(() -> new EntityNotFoundException("Procedure not found"));
+
         validateSchedule(user, request.startTime(), procedure);
+
         Appointment appointment = AppointmentMapper.toEntity(request, user, client, procedure);
+
         return AppointmentMapper.toResponse(appointmentRepository.save(appointment));
     }
 
@@ -80,19 +81,27 @@ public class AppointmentService {
     }
 
     public List<LocalTime> getAvailableSlots(UUID userId, LocalDate date) {
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> new EntityNotFoundException("User not found"));
+        User user = userRepository.findById(userId).orElseThrow(() -> new EntityNotFoundException("User not found"));
         WorkDays workDay = toWorkDay(date.getDayOfWeek());
         if (!user.getWorkDays().contains(workDay)) return List.of();
 
-        List<Appointment> existing = appointmentRepository
-                .findByUserAndStartTimeBetween(user, date.atStartOfDay(), date.atTime(LocalTime.MAX));
+        List<Appointment> existing = appointmentRepository.findByUserAndStartTimeBetween(user, date.atStartOfDay(), date.atTime(LocalTime.MAX));
 
         List<LocalTime> slots = new ArrayList<>();
+
         LocalTime cursor = user.getEntryTime();
-        LocalTime end    = user.getExitTime();
+        boolean today = date.equals(LocalDate.now());
+        LocalTime now = LocalTime.now();
+
+        LocalTime end  = user.getExitTime();
 
         while (!cursor.isAfter(end.minusMinutes(30))) {
+
+            if (today && !cursor.isAfter(now)) {
+                cursor = cursor.plusMinutes(30);
+                continue;
+            }
+
             if (user.getLunchStartTime() != null && user.getLunchEndTime() != null) {
                 if (!cursor.isBefore(user.getLunchStartTime()) && cursor.isBefore(user.getLunchEndTime())) {
                     cursor = cursor.plusMinutes(30);
